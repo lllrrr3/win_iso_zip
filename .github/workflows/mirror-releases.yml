@@ -1,0 +1,72 @@
+name: Mirror Releases
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tags: ${{ steps.list.outputs.tags }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/adavak/win_iso_zip/releases?per_page=100" \
+            --jq '[.[] | select(.draft == false) | {tag: .tag_name, prerelease: .prerelease}]' \
+            > tags.json
+          echo "tags=$(jq -c . tags.json)" >> "$GITHUB_OUTPUT"
+
+  mirror:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        release: ${{ fromJSON(needs.prepare.outputs.tags) }}
+    env:
+      TAG: ${{ matrix.release.tag }}
+      PRERELEASE: ${{ matrix.release.prerelease }}
+    steps:
+      - name: Download and upload release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists: $TAG"
+            exit 0
+          fi
+
+          mkdir assets
+          gh release download "$TAG" \
+            --repo adavak/win_iso_zip \
+            --dir assets
+
+          title=$(gh release view "$TAG" --repo adavak/win_iso_zip \
+            --json name --jq '.name // ""')
+          body=$(gh release view "$TAG" --repo adavak/win_iso_zip \
+            --json body --jq '.body // ""')
+
+          args=(
+            release create "$TAG"
+            --repo "$GITHUB_REPOSITORY"
+            --target "$GITHUB_REF_NAME"
+            --title "${title:-$TAG}"
+            --notes "$body"
+            --draft
+          )
+
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+
+          gh "${args[@]}"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" assets/*
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
