@@ -1,0 +1,62 @@
+name: Mirror One Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要复制的 Release Tag"
+        required: true
+        type: string
+        default: "Windows_10_LTSC_2021_X64_ZH-CN"
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Download and upload release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # 目标仓库已有同名 Release 时跳过
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists: $TAG"
+            exit 0
+          fi
+
+          mkdir assets
+          gh release download "$TAG" \
+            --repo adavak/win_iso_zip \
+            --dir assets
+
+          title=$(gh release view "$TAG" --repo adavak/win_iso_zip \
+            --json name --jq '.name // ""')
+          body=$(gh release view "$TAG" --repo adavak/win_iso_zip \
+            --json body --jq '.body // ""')
+          prerelease=$(gh release view "$TAG" --repo adavak/win_iso_zip \
+            --json isPrerelease --jq '.isPrerelease')
+
+          args=(
+            release create "$TAG"
+            --repo "$GITHUB_REPOSITORY"
+            --target "$GITHUB_REF_NAME"
+            --title "${title:-$TAG}"
+            --notes "$body"
+            --draft
+          )
+
+          if [ "$prerelease" = "true" ]; then
+            args+=(--prerelease)
+          fi
+
+          gh "${args[@]}"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" assets/*
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+          echo "复制完成：$TAG"
