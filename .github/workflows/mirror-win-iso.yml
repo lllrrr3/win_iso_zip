@@ -1,0 +1,104 @@
+name: Verify and Mirror Windows ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "目标 Release 的 Tag"
+        required: true
+        type: string
+        default: "ct_windows_10_enterprise_ltsc_2019_x64_dvd_c301154f"
+      confirm_authorized:
+        description: "我确认拥有该镜像的下载及再分发授权"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-win-iso
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      SOURCE_URL: "https://drive.massgrave.dev/ct_windows_10_enterprise_ltsc_2019_x64_dvd_c301154f.iso"
+      EXPECTED_SHA256: "f13fc406fdd4f51a27d868048fba083372d829b8eecce819a56b05c16f80b3e1"
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check authorization confirmation
+        if: ${{ !inputs.confirm_authorized }}
+        run: |
+          echo "::error::请先确认你拥有该镜像的下载及再分发授权。"
+          exit 1
+
+      - name: Prepare directories
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/win-iso/assets"
+          df -h "$RUNNER_TEMP"
+
+      - name: Download ISO
+        working-directory: ${{ runner.temp }}/win-iso
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error \
+            --retry 5 --retry-delay 10 --retry-all-errors \
+            --continue-at - \
+            --output "ct_windows_10_enterprise_ltsc_2019_x64_dvd_c301154f.iso" \
+            "$SOURCE_URL"
+
+      - name: Verify SHA-256
+        working-directory: ${{ runner.temp }}/win-iso
+        run: |
+          set -euo pipefail
+          actual=$(sha256sum "ct_windows_10_enterprise_ltsc_2019_x64_dvd_c301154f.iso" | awk '{print $1}')
+          echo "Expected: $EXPECTED_SHA256"
+          echo "Actual:   $actual"
+          if [ "$actual" != "$EXPECTED_SHA256" ]; then
+            echo "::error::SHA-256 校验失败，停止上传。"
+            exit 1
+          fi
+
+      - name: Split ISO into 1.95 GiB 7z volumes
+        working-directory: ${{ runner.temp }}/win-iso
+        run: |
+          set -euo pipefail
+          7z a -t7z -mx=0 -v1950m \
+            "assets/windows-10-ltsc-2019-x64.7z" \
+            "ct_windows_10_enterprise_ltsc_2019_x64_dvd_c301154f.iso"
+
+      - name: Generate and verify checksums
+        working-directory: ${{ runner.temp }}/win-iso/assets
+        run: |
+          set -euo pipefail
+          sha256sum -- *.7z.* > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          ls -lh
+
+      - name: Create draft release and upload assets
+        working-directory: ${{ runner.temp }}/win-iso/assets
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_REF_NAME" \
+              --title "$RELEASE_TAG" \
+              --notes "镜像 SHA-256：$EXPECTED_SHA256" \
+              --draft
+          fi
+
+          gh release upload "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber \
+            ./*
+
+          gh release view "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json tagName,isDraft,assets
