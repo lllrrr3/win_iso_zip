@@ -7,7 +7,7 @@ on:
         description: "目标 Release 的 Tag"
         required: true
         type: string
-        default: "ct_windows_10_enterprise_ltsc_2019_x64_dvd_c301154f"
+        default: "zh-tw_windows_11_enterprise_ltsc_2024_x64_dvd_6287d84d"
       confirm_authorized:
         description: "我确认拥有该镜像的下载及再分发授权"
         required: true
@@ -26,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
-      SOURCE_URL: "https://drive.massgrave.dev/ct_windows_10_enterprise_ltsc_2019_x64_dvd_c301154f.iso"
-      EXPECTED_SHA256: "f13fc406fdd4f51a27d868048fba083372d829b8eecce819a56b05c16f80b3e1"
+      SOURCE_URL: "https://ts.buzzheavier.com/d/all2owcypu0q?v=kzbcNgH48sPbOZsROpKrs_LxYxiBw2Q8K-zpRX0SbYtgxEgtWa4EMDv_0XUmtk72GsqVz1jVsFguaMn9qcTSiJGsKqZQefQ593OpcfT1B383WWPMQJq7PNEoNpHUJvUFfxCBytLjAgi2ibsGDgjK5H9WQlacNKmE6iC0duLHbSWyh17sgKJl5ydvIeln3AA3LsdeD0lrqu5zUAn7uaTbPULplTIgYDbIYVUkxb31BhDE2As6Tvhz5u02Id_rcz0ZsvJdDAraDT0"
+      EXPECTED_SHA256: "3140708fad44a3dda089ec0dfa7a4fd8d0e70d63e31e1bc483404aeb8cab730c"
       RELEASE_TAG: ${{ inputs.release_tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
